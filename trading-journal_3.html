@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Trading Journal — Análise de Skill</title>
+<script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #12141a; --surface: #1c1f27; --surface2: #232732; --border: #2a2e38;
+    --text: #e8e6e1; --text-muted: #8b8f99; --accent: #f0a83c;
+    --gain: #34d399; --loss: #f87171;
+    --font-sans: 'Manrope', 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); }
+  body { color: var(--text); font-family: var(--font-sans); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  .tj-header { display: flex; align-items: center; justify-content: space-between; padding: 20px 28px; border-bottom: 1px solid var(--border); }
+  .tj-title { font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.08em; color: var(--text-muted); text-transform: uppercase; }
+  .tj-title b { color: var(--accent); }
+  .tj-reset-btn { background: none; border: 1px solid var(--border); color: var(--text-muted); font-size: 11px; padding: 6px 10px; border-radius: 7px; cursor: pointer; font-family: inherit; }
+  .tj-reset-btn:hover { color: var(--loss); border-color: var(--loss); }
+  .tj-nav { display: flex; gap: 4px; padding: 10px 24px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .tj-tab { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text-muted); cursor: pointer; border: 1px solid transparent; white-space: nowrap; background: none; font-family: inherit; }
+  .tj-tab:hover { color: var(--text); background: var(--surface2); }
+  .tj-tab.active { color: var(--bg); background: var(--accent); }
+  .tj-tab:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tj-body { padding: 24px 28px 60px; max-width: 960px; margin: 0 auto; }
+  .tj-hero { position: relative; border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(180deg, var(--surface) 0%, var(--surface2) 100%); overflow: hidden; margin-bottom: 20px; }
+  .tj-hero-chart { opacity: 0.55; display: block; }
+  .tj-chart-svg { width: 100%; height: 170px; display: block; }
+  .tj-hero-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 26px; pointer-events: none; }
+  .tj-hero-label { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); }
+  .tj-hero-value { font-family: var(--font-mono); font-size: 44px; font-weight: 700; line-height: 1.1; margin-top: 2px; }
+  .tj-hero-value.gain { color: var(--gain); } .tj-hero-value.loss { color: var(--loss); }
+  .tj-hero-sub { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+  .tj-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .tj-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .tj-card-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .tj-card-value { font-family: var(--font-mono); font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .tj-section-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin: 26px 0 10px; }
+  .tj-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .tj-bar-row { display: grid; grid-template-columns: 170px 1fr 60px; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .tj-bar-label { font-size: 12.5px; }
+  .tj-bar-count { color: var(--text-muted); font-size: 11px; }
+  .tj-bar-track { background: var(--surface2); border-radius: 6px; height: 10px; overflow: hidden; }
+  .tj-bar-fill { height: 100%; border-radius: 6px; }
+  .tj-bar-fill.gain { background: var(--gain); } .tj-bar-fill.loss { background: var(--loss); }
+  .tj-bar-value { font-family: var(--font-mono); font-size: 12px; text-align: right; }
+  .tj-bar-value.gain { color: var(--gain); } .tj-bar-value.loss { color: var(--loss); }
+  .tj-discipline-row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .tj-discipline-col { flex: 1; min-width: 220px; border-radius: 10px; padding: 14px; background: var(--surface2); }
+  .tj-discipline-col h4 { margin: 0 0 8px; font-size: 12px; color: var(--text-muted); font-weight: 600; }
+  .tj-discipline-big { font-family: var(--font-mono); font-size: 26px; font-weight: 700; }
+  .tj-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+  .tj-field { display: flex; flex-direction: column; gap: 6px; }
+  .tj-field label { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+  .tj-field input, .tj-field select, .tj-field textarea { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 9px 10px; font-family: var(--font-sans); font-size: 14px; }
+  .tj-field textarea { min-height: 70px; resize: vertical; }
+  .tj-checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+  .tj-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tj-tag-btn { border: 1px solid var(--border); background: var(--surface2); color: var(--text-muted); border-radius: 999px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-weight: 600; font-family: inherit; }
+  .tj-tag-btn.on { background: var(--loss); color: #1a0d0d; border-color: var(--loss); }
+  .tj-submit { margin-top: 18px; background: var(--accent); color: #241505; font-weight: 700; border: none; border-radius: 9px; padding: 11px 20px; font-size: 14px; cursor: pointer; font-family: inherit; }
+  .tj-submit:hover { filter: brightness(1.08); }
+  .tj-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+  .tj-link-btn { background: none; border: none; color: var(--text-muted); text-decoration: underline; cursor: pointer; font-size: 12px; margin-left: 12px; font-family: inherit; }
+  table.tj-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tj-table th { text-align: left; color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; padding: 8px 10px; border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; }
+  .tj-table th:hover { color: var(--text); }
+  .tj-table th.sorted { color: var(--accent); }
+  .tj-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); font-family: var(--font-mono); }
+  .tj-table tr:hover td { background: var(--surface2); }
+  .tj-r.gain { color: var(--gain); font-weight: 700; } .tj-r.loss { color: var(--loss); font-weight: 700; }
+  .tj-icon-btn { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px 8px; border-radius: 6px; font-family: inherit; }
+  .tj-icon-btn:hover { color: var(--loss); background: var(--surface2); }
+  .tj-empty { text-align: center; padding: 50px 20px; color: var(--text-muted); }
+  .tj-empty b { color: var(--text); }
+  .tj-review-item { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  .tj-review-item h5 { margin: 0 0 6px; font-family: var(--font-mono); font-size: 12px; color: var(--accent); display: flex; justify-content: space-between; }
+  .tj-review-item p { margin: 4px 0; font-size: 13px; line-height: 1.5; }
+  .tj-review-item p b { color: var(--text-muted); }
+  .tj-import-box { border: 1px dashed var(--border); border-radius: 10px; padding: 14px; margin-bottom: 18px; font-size: 12.5px; color: var(--text-muted); }
+  .tj-import-box code { background: var(--surface2); padding: 2px 6px; border-radius: 5px; color: var(--accent); font-family: var(--font-mono); }
+  .tj-file-btn { display: inline-flex; align-items: center; gap: 6px; background: var(--surface2); border: 1px solid var(--border); color: var(--text); padding: 8px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; margin-top: 8px; font-family: inherit; }
+  .tj-checklist-item { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .tj-checklist-item input[type=text] { flex: 1; }
+  .tj-note { color: var(--text-muted); font-size: 13px; margin-bottom: 14px; line-height: 1.5; }
+  .tj-filter-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 16px; }
+  .tj-filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
+  .tj-filter-field label { font-size: 10.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .tj-filter-field input, .tj-filter-field select { background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; color: var(--text); padding: 7px 8px; font-size: 12.5px; font-family: var(--font-sans); }
+  .tj-calendar-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; font-size: 13px; }
+  .tj-calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .tj-calendar-daylabel { text-align: center; font-size: 10.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; padding-bottom: 4px; }
+  .tj-calendar-cell { aspect-ratio: 1; border: 1px solid var(--border); border-radius: 8px; padding: 6px; position: relative; }
+  .tj-calendar-cell.empty { border-color: transparent; }
+  .tj-calendar-cell.has-data { cursor: pointer; }
+  .tj-calendar-cell.has-data:hover { border-color: var(--accent); }
+  .tj-calendar-daynum { font-size: 11px; color: var(--text-muted); }
+  .tj-calendar-dayr { position: absolute; bottom: 6px; left: 6px; right: 6px; font-family: var(--font-mono); font-size: 11px; font-weight: 700; }
+  .tj-calc-note { font-size: 12px; color: var(--text-muted); margin-top: 10px; }
+  .tj-unit-toggle { display: inline-flex; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 3px; gap: 2px; }
+  .tj-unit-btn { background: none; border: none; color: var(--text-muted); font-family: var(--font-mono); font-size: 12px; font-weight: 700; padding: 5px 14px; border-radius: 6px; cursor: pointer; }
+  .tj-unit-btn.active { background: var(--accent); color: var(--bg); }
+  .tj-auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .tj-auth-card { width: 100%; max-width: 360px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 28px; }
+  .tj-toast { display: none; position: fixed; top: 16px; right: 16px; background: var(--loss); color: #2a0d0d; padding: 10px 16px; border-radius: 9px; font-size: 12.5px; font-weight: 700; z-index: 50; max-width: 280px; }
+  .tj-auth-banner { background: var(--surface); border: 1px solid var(--accent); color: var(--accent); padding: 12px 16px; text-align: center; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+
+var SETUPS = ["Breakout", "Pullback / Retração", "Reversão", "Range / Consolidação", "Notícias", "Outro"];
+var MISTAKES = ["FOMO", "Revenge Trade", "Sem Stop Definido", "Tamanho Errado", "Saí Cedo", "Saí Tarde", "Sem Plano Claro", "Overtrading"];
+var DEFAULT_CHECKLIST = [
+  "Tendência definida (M15/H1 alinhados)",
+  "Zona de suporte/resistência ou confluência identificada",
+  "Risco definido (≤ 1–2% da conta)",
+  "Stop loss e alvo marcados antes de entrar",
+  "Sem notícias de alto impacto nos próximos 30 min",
+  "Estou calmo — não é FOMO nem revenge trade"
+];
+var R_BINS = [
+  { label: "< -2R", test: function (r) { return r < -2; } },
+  { label: "-2R a -1R", test: function (r) { return r >= -2 && r < -1; } },
+  { label: "-1R a 0R", test: function (r) { return r >= -1 && r < 0; } },
+  { label: "0R a 1R", test: function (r) { return r >= 0 && r < 1; } },
+  { label: "1R a 2R", test: function (r) { return r >= 1 && r < 2; } },
+  { label: "> 2R", test: function (r) { return r >= 2; } }
+];
+
+var SUPABASE_URL = "https://fgoaxrbpbaehzsvxdckc.supabase.co";
+var SUPABASE_KEY = "sb_publishable_K1eVPCn0dXZ4Be7bIXpFOg_HEGAAP8f";
+var sb = null;
+var currentUser = null;
+
+var trades = [], checklist = DEFAULT_CHECKLIST.slice(), reviews = [];
+var currentTab = "dashboard";
+var newTradeMistakes = new Set();
+var checklistDraft = [];
+var calendarMonth = new Date();
+var editingTradeId = null;
+var prefillTrade = null;
+var historyFilters = { search: "", setup: "all", direction: "all", result: "all", discipline: "all", dateFrom: "", dateTo: "" };
+var historySort = { field: "date", dir: "desc" };
+var dashboardUnit = "r";
+
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function round2(n) { return Math.round(n * 100) / 100; }
+function fmtR(n) { return (n === null || n === undefined || isNaN(n)) ? "—" : (n >= 0 ? "+" : "") + round2(n).toFixed(2) + "R"; }
+function fmtMoney(n) { return (n === null || n === undefined || isNaN(n)) ? "—" : (n >= 0 ? "+" : "") + round2(n).toFixed(2) + "€"; }
+function avg(arr) { return arr.length ? arr.reduce(function (a, b) { return a + b; }, 0) / arr.length : 0; }
+function sum(arr) { return arr.reduce(function (a, b) { return a + b; }, 0); }
+function pad2(n) { return String(n).length < 2 ? "0" + n : String(n); }
+function escapeHtml(str) {
+  return String(str == null ? "" : str).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+function computeR(direction, entry, stop, exitP) {
+  var e = parseFloat(entry), s = parseFloat(stop), x = parseFloat(exitP);
+  if (isNaN(e) || isNaN(s) || isNaN(x)) return null;
+  var risk = Math.abs(e - s);
+  if (risk === 0) return 0;
+  var reward = direction === "long" ? x - e : e - x;
+  return reward / risk;
+}
+function safeParse(str, fallback) { try { return str ? JSON.parse(str) : fallback; } catch (e) { return fallback; } }
+
+function showError(msg) {
+  var el = document.getElementById("tj-error-banner");
+  if (!el) { console.error(msg); return; }
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(showError._t);
+  showError._t = setTimeout(function () { el.style.display = "none"; }, 4500);
+}
+
+function rowToTrade(row) {
+  return {
+    id: row.id, date: row.date, instrument: row.instrument, direction: row.direction, setup: row.setup,
+    entry: row.entry === null ? "" : row.entry, stop: row.stop === null ? "" : row.stop, exit: row.exit === null ? "" : row.exit,
+    money: (row.money === null || row.money === undefined) ? null : parseFloat(row.money),
+    r: row.r === null ? 0 : parseFloat(row.r),
+    followedChecklist: row.followed_checklist, followedPlan: row.followed_plan,
+    mistakes: row.mistakes || [], notes: row.notes || ""
+  };
+}
+function tradeToRow(t) {
+  return {
+    date: t.date, instrument: t.instrument, direction: t.direction, setup: t.setup,
+    entry: t.entry === "" || t.entry === undefined ? null : parseFloat(t.entry),
+    stop: t.stop === "" || t.stop === undefined ? null : parseFloat(t.stop),
+    exit: t.exit === "" || t.exit === undefined ? null : parseFloat(t.exit),
+    money: (t.money === undefined || t.money === null) ? null : t.money,
+    r: t.r, followed_checklist: !!t.followedChecklist, followed_plan: !!t.followedPlan,
+    mistakes: t.mistakes || [], notes: t.notes || ""
+  };
+}
+function rowToReview(row) { return { id: row.id, period: row.period, wentWell: row.went_well, wentWrong: row.went_wrong, focus: row.focus, createdAt: new Date(row.created_at).getTime() }; }
+function reviewToRow(r) { return { period: r.period, went_well: r.wentWell || "", went_wrong: r.wentWrong || "", focus: r.focus || "" }; }
+
+async function dbFetchTrades() {
+  var res = await sb.from("trades").select("*").order("date", { ascending: false });
+  if (res.error) { showError("Erro ao carregar trades."); return []; }
+  return res.data.map(rowToTrade);
+}
+async function dbInsertTrade(payload) {
+  var res = await sb.from("trades").insert(tradeToRow(payload)).select().single();
+  if (res.error) { showError("Erro ao guardar trade."); return null; }
+  return rowToTrade(res.data);
+}
+async function dbBulkInsertTrades(payloads) {
+  if (!payloads.length) return [];
+  var res = await sb.from("trades").insert(payloads.map(tradeToRow)).select();
+  if (res.error) { showError("Erro ao importar trades."); return []; }
+  return res.data.map(rowToTrade);
+}
+async function dbUpdateTrade(id, payload) {
+  var res = await sb.from("trades").update(tradeToRow(payload)).eq("id", id).select().single();
+  if (res.error) { showError("Erro ao actualizar trade."); return null; }
+  return rowToTrade(res.data);
+}
+async function dbDeleteTrade(id) {
+  var res = await sb.from("trades").delete().eq("id", id);
+  if (res.error) { showError("Erro ao apagar trade."); return false; }
+  return true;
+}
+async function dbFetchSettings() {
+  var res = await sb.from("settings").select("checklist").maybeSingle();
+  if (!res.error && res.data) return res.data.checklist;
+  var ins = await sb.from("settings").insert({ checklist: DEFAULT_CHECKLIST }).select("checklist").single();
+  return ins.error ? DEFAULT_CHECKLIST.slice() : ins.data.checklist;
+}
+async function dbSaveChecklist(list) {
+  var res = await sb.from("settings").upsert({ checklist: list }, { onConflict: "user_id" }).select("checklist").single();
+  if (res.error) { showError("Erro ao guardar checklist."); return false; }
+  return true;
+}
+async function dbFetchReviews() {
+  var res = await sb.from("reviews").select("*").order("created_at", { ascending: false });
+  if (res.error) { showError("Erro ao carregar revisões."); return []; }
+  return res.data.map(rowToReview);
+}
+async function dbInsertReview(payload) {
+  var res = await sb.from("reviews").insert(reviewToRow(payload)).select().single();
+  if (res.error) { showError("Erro ao guardar revisão."); return null; }
+  return rowToReview(res.data);
+}
+async function dbDeleteReview(id) {
+  var res = await sb.from("reviews").delete().eq("id", id);
+  if (res.error) { showError("Erro ao apagar revisão."); return false; }
+  return true;
+}
+async function loadAppData() {
+  var results = await Promise.all([dbFetchTrades(), dbFetchSettings(), dbFetchReviews()]);
+  trades = results[0];
+  checklist = (results[1] && results[1].length) ? results[1] : DEFAULT_CHECKLIST.slice();
+  reviews = results[2];
+}
+
+function computeAnalytics() {
+  var sorted = trades.slice().sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
+  var cum = 0;
+  var equityCurve = sorted.map(function (t, i) { cum += t.r || 0; return { index: i + 1, cumR: round2(cum) }; });
+  var rs = sorted.map(function (t) { return t.r || 0; });
+  var wins = rs.filter(function (r) { return r > 0; });
+  var losses = rs.filter(function (r) { return r < 0; });
+  var winRate = rs.length ? (wins.length / rs.length) * 100 : 0;
+  var expectancy = avg(rs);
+  var grossWin = sum(wins), grossLoss = Math.abs(sum(losses));
+  var profitFactor = grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : 0);
+
+  var bySetup = SETUPS.map(function (s) {
+    var ts = trades.filter(function (t) { return t.setup === s; });
+    return { setup: s, count: ts.length, avgR: ts.length ? round2(avg(ts.map(function (t) { return t.r || 0; }))) : 0 };
+  }).filter(function (s) { return s.count > 0; });
+
+  var mistakeCounts = MISTAKES.map(function (m) {
+    return { mistake: m, count: trades.filter(function (t) { return (t.mistakes || []).indexOf(m) !== -1; }).length };
+  }).filter(function (m) { return m.count > 0; }).sort(function (a, b) { return b.count - a.count; });
+
+  var histogram = R_BINS.map(function (b) { return { label: b.label, count: rs.filter(b.test).length }; });
+
+  function group(pred) { return trades.filter(pred); }
+  var fCk = group(function (t) { return t.followedChecklist; }), bCk = group(function (t) { return !t.followedChecklist; });
+  var fPl = group(function (t) { return t.followedPlan; }), bPl = group(function (t) { return !t.followedPlan; });
+
+  /* ---- money-based mirror of the metrics above (only over trades where € was filled in) ---- */
+  var hasMoney = function (t) { return typeof t.money === "number" && !isNaN(t.money); };
+  var moneyTrades = trades.filter(hasMoney);
+  var moneySorted = moneyTrades.slice().sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
+  var cumM = 0;
+  var moneyEquityCurve = moneySorted.map(function (t, i) { cumM += t.money; return { index: i + 1, cumR: round2(cumM) }; });
+  var mVals = moneySorted.map(function (t) { return t.money; });
+  var mWins = mVals.filter(function (v) { return v > 0; });
+  var mLosses = mVals.filter(function (v) { return v < 0; });
+  var moneyWinRate = mVals.length ? (mWins.length / mVals.length) * 100 : 0;
+  var moneyExpectancy = avg(mVals);
+  var mGrossWin = sum(mWins), mGrossLoss = Math.abs(sum(mLosses));
+  var moneyProfitFactor = mGrossLoss > 0 ? mGrossWin / mGrossLoss : (mGrossWin > 0 ? Infinity : 0);
+  var bySetupMoney = SETUPS.map(function (s) {
+    var ts = moneyTrades.filter(function (t) { return t.setup === s; });
+    return { setup: s, count: ts.length, avgR: ts.length ? round2(avg(ts.map(function (t) { return t.money; }))) : 0 };
+  }).filter(function (s) { return s.count > 0; });
+  function groupM(pred) { return moneyTrades.filter(pred); }
+  var fCkM = groupM(function (t) { return t.followedChecklist; }), bCkM = groupM(function (t) { return !t.followedChecklist; });
+  var fPlM = groupM(function (t) { return t.followedPlan; }), bPlM = groupM(function (t) { return !t.followedPlan; });
+
+  return {
+    total: trades.length, winRate: winRate, expectancy: expectancy, profitFactor: profitFactor,
+    equityCurve: equityCurve, avgWin: avg(wins), avgLoss: avg(losses), bySetup: bySetup, mistakeCounts: mistakeCounts,
+    histogram: histogram,
+    disciplineChecklist: { followed: { n: fCk.length, avgR: avg(fCk.map(function (t) { return t.r || 0; })) }, broke: { n: bCk.length, avgR: avg(bCk.map(function (t) { return t.r || 0; })) } },
+    disciplinePlan: { followed: { n: fPl.length, avgR: avg(fPl.map(function (t) { return t.r || 0; })) }, broke: { n: bPl.length, avgR: avg(bPl.map(function (t) { return t.r || 0; })) } },
+    moneyCount: moneyTrades.length, moneyWinRate: moneyWinRate, moneyExpectancy: moneyExpectancy, moneyProfitFactor: moneyProfitFactor,
+    moneyEquityCurve: moneyEquityCurve, moneyAvgWin: avg(mWins), moneyAvgLoss: avg(mLosses), bySetupMoney: bySetupMoney,
+    disciplineChecklistMoney: { followed: { n: fCkM.length, avgR: avg(fCkM.map(function (t) { return t.money; })) }, broke: { n: bCkM.length, avgR: avg(bCkM.map(function (t) { return t.money; })) } },
+    disciplinePlanMoney: { followed: { n: fPlM.length, avgR: avg(fPlM.map(function (t) { return t.money; })) }, broke: { n: bPlM.length, avgR: avg(bPlM.map(function (t) { return t.money; })) } }
+  };
+}
+
+function svgEquityCurve(equityCurve) {
+  if (!equityCurve.length) return "";
+  var w = 600, h = 170, pad = 12;
+  var values = equityCurve.map(function (p) { return p.cumR; });
+  var minV = Math.min(0, Math.min.apply(null, values)), maxV = Math.max(0, Math.max.apply(null, values));
+  var range = (maxV - minV) || 1;
+  var stepX = equityCurve.length > 1 ? (w - 2 * pad) / (equityCurve.length - 1) : 0;
+  var points = equityCurve.map(function (p, i) {
+    var x = pad + i * stepX;
+    var y = h - pad - ((p.cumR - minV) / range) * (h - 2 * pad);
+    return x.toFixed(1) + "," + y.toFixed(1);
+  }).join(" ");
+  var zeroY = h - pad - ((0 - minV) / range) * (h - 2 * pad);
+  return '<svg viewBox="0 0 ' + w + ' ' + h + '" class="tj-chart-svg" preserveAspectRatio="none">' +
+    '<line x1="' + pad + '" y1="' + zeroY.toFixed(1) + '" x2="' + (w - pad) + '" y2="' + zeroY.toFixed(1) + '" stroke="#2a2e38" stroke-width="1"/>' +
+    '<polyline points="' + points + '" fill="none" stroke="#f0a83c" stroke-width="2.5"/>' +
+    "</svg>";
+}
+
+function barRows(items, getLabel, getValue, getCount, formatter) {
+  formatter = formatter || fmtR;
+  var maxAbs = Math.max.apply(null, items.map(function (it) { return Math.abs(getValue(it)); }).concat([0.01]));
+  return items.map(function (it) {
+    var v = getValue(it);
+    var pct = Math.min(100, Math.abs(v) / maxAbs * 100);
+    var isGain = v >= 0;
+    var countStr = getCount ? ' <span class="tj-bar-count">(n=' + getCount(it) + ')</span>' : "";
+    return '<div class="tj-bar-row"><div class="tj-bar-label">' + escapeHtml(getLabel(it)) + countStr + '</div>' +
+      '<div class="tj-bar-track"><div class="tj-bar-fill ' + (isGain ? "gain" : "loss") + '" style="width:' + pct + '%"></div></div>' +
+      '<div class="tj-bar-value ' + (isGain ? "gain" : "loss") + '">' + formatter(v) + "</div></div>";
+  }).join("");
+}
+
+function headerHTML() {
+  return '<div class="tj-header"><div class="tj-title">Trading <b>Journal</b> · Análise de Skill</div>' +
+    '<div style="display:flex;align-items:center;gap:10px;">' +
+    '<span style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">' + escapeHtml(currentUser ? currentUser.email : "") + '</span>' +
+    '<button class="tj-reset-btn" id="tj-logout-btn">Sair</button>' +
+    '<button class="tj-reset-btn" id="tj-reset-btn">Apagar dados</button>' +
+    "</div></div>";
+}
+function navHTML() {
+  var tabs = [["dashboard", "Dashboard"], ["new", "Novo Trade"], ["history", "Histórico"], ["calendar", "Calendário"], ["calculator", "Calculadora"], ["checklist", "Checklist"], ["review", "Revisão Semanal"]];
+  return '<div class="tj-nav">' + tabs.map(function (t) {
+    return '<button class="tj-tab' + (currentTab === t[0] ? " active" : "") + '" data-tab="' + t[0] + '">' + t[1] + "</button>";
+  }).join("") + "</div>";
+}
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll(".tj-tab").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-tab") === tab); });
+  renderBody();
+}
+
+/* ---------------- DASHBOARD ---------------- */
+function renderDashboardBody() {
+  var a = computeAnalytics();
+  if (a.total === 0) {
+    return '<div class="tj-empty"><p><b>Ainda não tens trades registados.</b></p><p>Regista o teu primeiro trade em "Novo Trade" — é aí que a análise começa a ganhar forma.</p></div>';
+  }
+  var isMoney = dashboardUnit === "money";
+  var formatter = isMoney ? fmtMoney : fmtR;
+
+  var html = '<div style="display:flex;justify-content:flex-end;margin-bottom:12px;">' +
+    '<div class="tj-unit-toggle"><button class="tj-unit-btn' + (isMoney ? "" : " active") + '" data-unit="r">R</button>' +
+    '<button class="tj-unit-btn' + (isMoney ? " active" : "") + '" data-unit="money">€</button></div></div>';
+
+  if (isMoney && a.moneyCount === 0) {
+    html += '<div class="tj-empty" style="padding:30px 20px;"><b>Ainda sem valores em € registados.</b><p>Adiciona o campo "Resultado (€)" ao registares um trade para veres estas métricas em dinheiro real.</p></div>';
+    return html;
+  }
+
+  var expectancy = isMoney ? a.moneyExpectancy : a.expectancy;
+  var winRate = isMoney ? a.moneyWinRate : a.winRate;
+  var profitFactor = isMoney ? a.moneyProfitFactor : a.profitFactor;
+  var equityCurve = isMoney ? a.moneyEquityCurve : a.equityCurve;
+  var avgWin = isMoney ? a.moneyAvgWin : a.avgWin;
+  var avgLoss = isMoney ? a.moneyAvgLoss : a.avgLoss;
+  var bySetup = isMoney ? a.bySetupMoney : a.bySetup;
+  var discChecklist = isMoney ? a.disciplineChecklistMoney : a.disciplineChecklist;
+  var discPlan = isMoney ? a.disciplinePlanMoney : a.disciplinePlan;
+  var countLabel = isMoney ? a.moneyCount + " trades com € registado" : a.total + " trades registados";
+
+  var expClass = expectancy >= 0 ? "gain" : "loss";
+  html += '<div class="tj-hero"><div class="tj-hero-overlay">' +
+    '<div class="tj-hero-label">Expectância por trade' + (isMoney ? " (€)" : "") + "</div>" +
+    '<div class="tj-hero-value ' + expClass + '">' + formatter(expectancy) + "</div>" +
+    '<div class="tj-hero-sub">' + countLabel + " · win rate " + round2(winRate) + "%</div></div>" +
+    '<div class="tj-hero-chart">' + svgEquityCurve(equityCurve) + "</div></div>";
+
+  html += '<div class="tj-grid">' +
+    statCard("Win Rate", round2(winRate) + "%") +
+    statCard("Profit Factor", profitFactor === Infinity ? "∞" : round2(profitFactor)) +
+    statCard((isMoney ? "Avg € (ganhos)" : "Avg R (ganhos)"), formatter(avgWin), "gain") +
+    statCard((isMoney ? "Avg € (perdas)" : "Avg R (perdas)"), formatter(avgLoss), "loss") + "</div>";
+
+  if (bySetup.length) {
+    html += '<div class="tj-section-title">' + (isMoney ? "Resultado Médio (€) por Setup" : "Expectância por Setup") + '</div><div class="tj-panel">' +
+      barRows(bySetup, function (s) { return s.setup; }, function (s) { return s.avgR; }, function (s) { return s.count; }, formatter) + "</div>";
+  }
+
+  html += '<div class="tj-section-title">Distribuição de Resultados (R)</div><div class="tj-panel">' +
+    a.histogram.map(function (b, i) {
+      var maxCount = Math.max.apply(null, a.histogram.map(function (x) { return x.count; }).concat([1]));
+      var pct = maxCount ? (b.count / maxCount * 100) : 0;
+      var tone = i < 3 ? "loss" : "gain";
+      return '<div class="tj-bar-row"><div class="tj-bar-label">' + b.label + '</div>' +
+        '<div class="tj-bar-track"><div class="tj-bar-fill ' + tone + '" style="width:' + pct + '%"></div></div>' +
+        '<div class="tj-bar-value" style="color:var(--text-muted);">' + b.count + "</div></div>";
+    }).join("") + "</div>";
+
+  html += '<div class="tj-section-title">Disciplina vs. Resultado</div><div class="tj-panel"><div class="tj-discipline-row">' +
+    disciplineCol("Segui a checklist pré-trade", discChecklist, formatter) +
+    disciplineCol("Segui o plano (não fechei por emoção)", discPlan, formatter) +
+    "</div></div>";
+
+  if (a.mistakeCounts.length) {
+    html += '<div class="tj-section-title">Erros Mais Frequentes</div><div class="tj-panel">';
+    a.mistakeCounts.forEach(function (m) {
+      html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">' +
+        '<span style="color:var(--loss);">▲</span><span style="flex:1;font-size:13px;">' + escapeHtml(m.mistake) + '</span>' +
+        '<span style="font-family:var(--font-mono);color:var(--text-muted);">' + m.count + "×</span></div>";
+    });
+    html += "</div>";
+  }
+  return html;
+}
+function attachDashboardListeners() {
+  document.querySelectorAll(".tj-unit-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      dashboardUnit = btn.getAttribute("data-unit");
+      renderBody();
+    });
+  });
+}
+function statCard(label, value, tone) {
+  var color = tone === "gain" ? "var(--gain)" : tone === "loss" ? "var(--loss)" : "var(--text)";
+  return '<div class="tj-card"><div class="tj-card-label">' + label + '</div><div class="tj-card-value" style="color:' + color + '">' + value + "</div></div>";
+}
+function disciplineCol(title, data, formatter) {
+  formatter = formatter || fmtR;
+  var diff = data.followed.avgR - data.broke.avgR;
+  var diffHTML = (data.followed.n > 0 && data.broke.n > 0)
+    ? '<div style="margin-top:8px;font-size:11.5px;color:var(--text-muted);">Diferença: <b style="color:' + (diff >= 0 ? "var(--gain)" : "var(--loss)") + '">' + formatter(diff) + "</b> por trade</div>" : "";
+  return '<div class="tj-discipline-col"><h4>' + title + '</h4>' +
+    '<div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span style="font-size:12px;color:var(--text-muted);">Sim (' + data.followed.n + ')</span>' +
+    '<span class="tj-discipline-big" style="color:' + (data.followed.avgR >= 0 ? "var(--gain)" : "var(--loss)") + '">' + formatter(data.followed.avgR) + "</span></div>" +
+    '<div style="display:flex;justify-content:space-between;"><span style="font-size:12px;color:var(--text-muted);">Não (' + data.broke.n + ')</span>' +
+    '<span class="tj-discipline-big" style="color:' + (data.broke.avgR >= 0 ? "var(--gain)" : "var(--loss)") + '">' + formatter(data.broke.avgR) + "</span></div>" +
+    diffHTML + "</div>";
+}
+
+/* ---------------- NOVO TRADE / EDIT ---------------- */
+function renderNewTradeBody() {
+  newTradeMistakes = new Set();
+  var editing = editingTradeId ? trades.find(function (t) { return t.id === editingTradeId; }) : null;
+  var pre = editing || prefillTrade || {};
+  if (editing) { newTradeMistakes = new Set(editing.mistakes || []); }
+  var today = new Date().toISOString().slice(0, 10);
+  var setupOptions = SETUPS.map(function (s) { return '<option value="' + s + '"' + (pre.setup === s ? " selected" : "") + '>' + s + "</option>"; }).join("");
+  var mistakeBtns = MISTAKES.map(function (m) {
+    var on = newTradeMistakes.has(m);
+    return '<button type="button" class="tj-tag-btn' + (on ? " on" : "") + '" data-mistake="' + escapeHtml(m) + '">' + escapeHtml(m) + "</button>";
+  }).join("");
+
+  var html = "";
+  if (editing) { html += '<div class="tj-note">A editar trade de ' + escapeHtml(editing.date) + " em " + escapeHtml(editing.instrument) + '. <button class="tj-link-btn" id="nt-cancel-edit">Cancelar edição</button></div>'; }
+
+  html += '<div class="tj-form">' +
+    field("Data", '<input type="date" id="nt-date" value="' + (pre.date || today) + '">') +
+    field("Instrumento", '<input id="nt-instrument" placeholder="ex: EURUSD, NAS100, AAPL" value="' + escapeHtml(pre.instrument || "") + '">') +
+    field("Direção", '<select id="nt-direction"><option value="long"' + (pre.direction === "short" ? "" : " selected") + '>Long</option><option value="short"' + (pre.direction === "short" ? " selected" : "") + '>Short</option></select>') +
+    field("Setup", '<select id="nt-setup">' + setupOptions + "</select>") +
+    field("Entrada", '<input type="number" step="any" id="nt-entry" value="' + (pre.entry !== undefined ? pre.entry : "") + '">') +
+    field("Stop Loss", '<input type="number" step="any" id="nt-stop" value="' + (pre.stop !== undefined ? pre.stop : "") + '">') +
+    field("Saída", '<input type="number" step="any" id="nt-exit" value="' + (pre.exit !== undefined ? pre.exit : "") + '">') +
+    field("Resultado (€) — opcional", '<input type="number" step="any" id="nt-money" placeholder="ex: 42.50 ou -18" value="' + (pre.money !== undefined && pre.money !== null ? pre.money : "") + '">') +
+    "</div>" +
+    '<div class="tj-section-title">Disciplina</div>' +
+    '<div class="tj-panel" style="display:flex;flex-direction:column;gap:10px;">' +
+    '<label class="tj-checkbox-row"><input type="checkbox" id="nt-followedChecklist"' + (pre.followedChecklist ? " checked" : "") + '> Revi todos os pontos da checklist pré-trade (' + checklist.length + " itens)</label>" +
+    '<label class="tj-checkbox-row"><input type="checkbox" id="nt-followedPlan"' + (pre.followedPlan ? " checked" : "") + '> Segui o plano do início ao fim (não fechei por emoção)</label>' +
+    "</div>" +
+    '<div class="tj-section-title">Erros cometidos (se aplicável)</div><div class="tj-tags" id="nt-mistakes">' + mistakeBtns + "</div>" +
+    '<div class="tj-field" style="margin-top:18px;"><label>Notas</label><textarea id="nt-notes" placeholder="Contexto, o que viste no gráfico, o que farias diferente…">' + escapeHtml(pre.notes || "") + '</textarea></div>' +
+    '<div id="nt-preview" style="margin-top:14px;font-family:var(--font-mono);font-size:13px;"></div>' +
+    '<button class="tj-submit" id="nt-submit" disabled>' + (editing ? "Guardar Alterações" : "Registar Trade") + "</button>";
+
+  prefillTrade = null;
+  return html;
+}
+function field(label, inputHtml) { return '<div class="tj-field"><label>' + label + "</label>" + inputHtml + "</div>"; }
+
+function attachNewTradeListeners() {
+  var entry = document.getElementById("nt-entry"), stop = document.getElementById("nt-stop"), exitEl = document.getElementById("nt-exit");
+  var direction = document.getElementById("nt-direction"), instrument = document.getElementById("nt-instrument");
+  var preview = document.getElementById("nt-preview"), submitBtn = document.getElementById("nt-submit");
+
+  function updatePreview() {
+    var r = computeR(direction.value, entry.value, stop.value, exitEl.value);
+    if (instrument.value.trim() && r !== null) {
+      preview.innerHTML = "Resultado calculado: <span class=\"" + (r >= 0 ? "tj-r gain" : "tj-r loss") + "\">" + fmtR(r) + "</span>";
+      submitBtn.disabled = false;
+    } else {
+      preview.innerHTML = "";
+      submitBtn.disabled = true;
+    }
+  }
+  [entry, stop, exitEl, direction, instrument].forEach(function (el) { el.addEventListener("input", updatePreview); });
+  updatePreview();
+
+  document.getElementById("nt-mistakes").addEventListener("click", function (e) {
+    var btn = e.target.closest(".tj-tag-btn");
+    if (!btn) return;
+    var m = btn.getAttribute("data-mistake");
+    if (newTradeMistakes.has(m)) { newTradeMistakes.delete(m); btn.classList.remove("on"); }
+    else { newTradeMistakes.add(m); btn.classList.add("on"); }
+  });
+
+  var cancelBtn = document.getElementById("nt-cancel-edit");
+  if (cancelBtn) cancelBtn.addEventListener("click", function () { editingTradeId = null; renderBody(); });
+
+  submitBtn.addEventListener("click", async function () {
+    var direction_ = direction.value;
+    var r = computeR(direction_, entry.value, stop.value, exitEl.value);
+    if (!instrument.value.trim() || r === null) return;
+    submitBtn.disabled = true;
+    var moneyRaw = document.getElementById("nt-money").value.trim();
+    var moneyVal = moneyRaw === "" || isNaN(parseFloat(moneyRaw)) ? null : parseFloat(moneyRaw);
+    var payload = {
+      date: document.getElementById("nt-date").value, instrument: instrument.value.trim(),
+      direction: direction_, setup: document.getElementById("nt-setup").value,
+      entry: entry.value, stop: stop.value, exit: exitEl.value, money: moneyVal,
+      followedChecklist: document.getElementById("nt-followedChecklist").checked,
+      followedPlan: document.getElementById("nt-followedPlan").checked,
+      mistakes: Array.from(newTradeMistakes), notes: document.getElementById("nt-notes").value,
+      r: round2(r)
+    };
+    if (editingTradeId) {
+      var updated = await dbUpdateTrade(editingTradeId, payload);
+      if (updated) {
+        var idx = trades.findIndex(function (t) { return t.id === editingTradeId; });
+        if (idx !== -1) trades[idx] = updated;
+      }
+      editingTradeId = null;
+    } else {
+      var inserted = await dbInsertTrade(payload);
+      if (inserted) trades.push(inserted);
+    }
+    switchTab("history");
+  });
+}
+
+/* ---------------- HISTÓRICO ---------------- */
+function applyFilters(list) {
+  return list.filter(function (t) {
+    if (historyFilters.search) {
+      var s = historyFilters.search.toLowerCase();
+      var hay = (t.instrument + " " + (t.notes || "")).toLowerCase();
+      if (hay.indexOf(s) === -1) return false;
+    }
+    if (historyFilters.setup !== "all" && t.setup !== historyFilters.setup) return false;
+    if (historyFilters.direction !== "all" && t.direction !== historyFilters.direction) return false;
+    if (historyFilters.result === "gain" && !(t.r > 0)) return false;
+    if (historyFilters.result === "loss" && !(t.r < 0)) return false;
+    if (historyFilters.discipline === "both" && !(t.followedChecklist && t.followedPlan)) return false;
+    if (historyFilters.discipline === "none" && (t.followedChecklist || t.followedPlan)) return false;
+    if (historyFilters.discipline === "partial" && (!(t.followedChecklist || t.followedPlan) || (t.followedChecklist && t.followedPlan))) return false;
+    if (historyFilters.dateFrom && t.date < historyFilters.dateFrom) return false;
+    if (historyFilters.dateTo && t.date > historyFilters.dateTo) return false;
+    return true;
+  });
+}
+function sortTrades(list) {
+  var field_ = historySort.field, dir = historySort.dir;
+  return list.slice().sort(function (a, b) {
+    var av = field_ === "date" ? new Date(a.date).getTime() : a[field_];
+    var bv = field_ === "date" ? new Date(b.date).getTime() : b[field_];
+    if (typeof av === "string") { av = av.toLowerCase(); bv = (bv || "").toLowerCase(); }
+    if (av < bv) return dir === "asc" ? -1 : 1;
+    if (av > bv) return dir === "asc" ? 1 : -1;
+    return 0;
+  });
+}
+function selectOptionsHtml(id, options, current) {
+  return '<select id="' + id + '">' + options.map(function (o) {
+    return '<option value="' + o.value + '"' + (o.value === current ? " selected" : "") + '>' + o.label + "</option>";
+  }).join("") + "</select>";
+}
+function filterField(label, html) { return '<div class="tj-filter-field"><label>' + label + "</label>" + html + "</div>"; }
+
+function renderHistoryBody() {
+  var filtered = sortTrades(applyFilters(trades));
+  var setupOpts = [{ value: "all", label: "Todos" }].concat(SETUPS.map(function (s) { return { value: s, label: s }; }));
+
+  var html = '<div class="tj-import-box"><div style="display:flex;gap:8px;align-items:flex-start;">' +
+    '<span>ℹ</span><div>Importa trades em bloco (ex: exportados do teu broker ou do Strategy Tester da TradingView, reformatados). ' +
+    'Colunas esperadas no CSV: <code>date,instrument,direction,setup,entry,stop,exit,money,followedChecklist,followedPlan,mistakes,notes</code><br>' +
+    '<span style="font-size:11.5px;">direction: "long" ou "short" · mistakes separados por "|" · followedChecklist/followedPlan: "true"/"false"</span></div></div>' +
+    '<label class="tj-file-btn">⇧ Importar CSV<input type="file" id="csv-input" accept=".csv" style="display:none;"></label>' +
+    '<div id="import-msg" style="margin-top:8px;color:var(--accent);"></div></div>';
+
+  html += '<div class="tj-filter-bar">' +
+    filterField("Pesquisar", '<input type="text" id="f-search" placeholder="instrumento ou notas" value="' + escapeHtml(historyFilters.search) + '">') +
+    filterField("Setup", selectOptionsHtml("f-setup", setupOpts, historyFilters.setup)) +
+    filterField("Direção", selectOptionsHtml("f-direction", [{ value: "all", label: "Todas" }, { value: "long", label: "Long" }, { value: "short", label: "Short" }], historyFilters.direction)) +
+    filterField("Resultado", selectOptionsHtml("f-result", [{ value: "all", label: "Todos" }, { value: "gain", label: "Ganhos" }, { value: "loss", label: "Perdas" }], historyFilters.result)) +
+    filterField("Disciplina", selectOptionsHtml("f-discipline", [{ value: "all", label: "Todas" }, { value: "both", label: "Seguiu tudo" }, { value: "partial", label: "Parcial" }, { value: "none", label: "Não seguiu" }], historyFilters.discipline)) +
+    filterField("De", '<input type="date" id="f-from" value="' + historyFilters.dateFrom + '">') +
+    filterField("Até", '<input type="date" id="f-to" value="' + historyFilters.dateTo + '">') +
+    '<button class="tj-link-btn" id="f-clear" style="margin-bottom:8px;">Limpar filtros</button>' +
+    "</div>";
+
+  if (!filtered.length) {
+    html += '<div class="tj-empty">' + (trades.length ? "Sem trades a corresponder aos filtros." : "Sem trades no histórico ainda.") + "</div>";
+  } else {
+    function th(fieldName, label) {
+      var sorted = historySort.field === fieldName;
+      var arrow = sorted ? (historySort.dir === "asc" ? " ↑" : " ↓") : "";
+      return '<th class="' + (sorted ? "sorted" : "") + '" data-sort="' + fieldName + '">' + label + arrow + "</th>";
+    }
+    html += '<table class="tj-table"><thead><tr>' + th("date", "Data") + th("instrument", "Instrumento") + th("direction", "Dir.") + th("setup", "Setup") + th("r", "R") + th("money", "€") + "<th>Disciplina</th><th></th></tr></thead><tbody>";
+    filtered.forEach(function (t) {
+      var disc = (t.followedChecklist && t.followedPlan) ? "✓✓" : (t.followedChecklist || t.followedPlan) ? "✓" : "—";
+      var hasMoney = typeof t.money === "number" && !isNaN(t.money);
+      var moneyCell = hasMoney ? ('<span class="' + (t.money >= 0 ? "tj-r gain" : "tj-r loss") + '">' + fmtMoney(t.money) + "</span>") : '<span style="color:var(--text-muted);">—</span>';
+      html += "<tr><td>" + escapeHtml(t.date) + "</td><td>" + escapeHtml(t.instrument) + '</td><td style="text-transform:capitalize;">' + escapeHtml(t.direction) +
+        "</td><td>" + escapeHtml(t.setup) + '</td><td class="' + (t.r >= 0 ? "tj-r gain" : "tj-r loss") + '">' + fmtR(t.r) + "</td><td>" + moneyCell + "</td><td>" + disc +
+        '</td><td><button class="tj-icon-btn" data-edit="' + t.id + '" style="color:var(--accent);">✎</button><button class="tj-icon-btn" data-del="' + t.id + '">✕</button></td></tr>';
+    });
+    html += "</tbody></table>";
+  }
+  return html;
+}
+function attachHistoryListeners() {
+  var csvInput = document.getElementById("csv-input");
+  csvInput.addEventListener("change", function (e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    Papa.parse(file, {
+      header: true, skipEmptyLines: true,
+      complete: async function (res) {
+        var payloads = [], errors = 0;
+        res.data.forEach(function (row) {
+          var direction = (row.direction || "").toLowerCase().indexOf("short") !== -1 ? "short" : "long";
+          var r = computeR(direction, row.entry, row.stop, row.exit);
+          if (r === null || !row.instrument) { errors++; return; }
+          var moneyVal = (row.money !== undefined && row.money !== "" && !isNaN(parseFloat(row.money))) ? parseFloat(row.money) : null;
+          payloads.push({
+            date: row.date || new Date().toISOString().slice(0, 10), instrument: row.instrument,
+            direction: direction, setup: SETUPS.indexOf(row.setup) !== -1 ? row.setup : "Outro",
+            entry: row.entry, stop: row.stop, exit: row.exit, money: moneyVal,
+            followedChecklist: String(row.followedChecklist).toLowerCase() === "true",
+            followedPlan: String(row.followedPlan).toLowerCase() === "true",
+            mistakes: row.mistakes ? String(row.mistakes).split("|").map(function (s) { return s.trim(); }).filter(Boolean) : [],
+            notes: row.notes || "", r: round2(r)
+          });
+        });
+        var inserted = await dbBulkInsertTrades(payloads);
+        trades = trades.concat(inserted);
+        renderBody();
+        var msg = document.getElementById("import-msg");
+        if (msg) msg.textContent = "Importados " + inserted.length + " trades" + (errors ? ", " + errors + " linhas ignoradas (dados incompletos)." : ".");
+      }
+    });
+    e.target.value = "";
+  });
+
+  ["f-search", "f-setup", "f-direction", "f-result", "f-discipline", "f-from", "f-to"].forEach(function (id) {
+    var el = document.getElementById(id);
+    var key = { "f-search": "search", "f-setup": "setup", "f-direction": "direction", "f-result": "result", "f-discipline": "discipline", "f-from": "dateFrom", "f-to": "dateTo" }[id];
+    var evt = (id === "f-search") ? "input" : "change";
+    el.addEventListener(evt, function () { historyFilters[key] = el.value; renderBody(); });
+  });
+  document.getElementById("f-clear").addEventListener("click", function () {
+    historyFilters = { search: "", setup: "all", direction: "all", result: "all", discipline: "all", dateFrom: "", dateTo: "" };
+    renderBody();
+  });
+
+  document.querySelectorAll(".tj-table th[data-sort]").forEach(function (th) {
+    th.addEventListener("click", function () {
+      var f = th.getAttribute("data-sort");
+      if (historySort.field === f) { historySort.dir = historySort.dir === "asc" ? "desc" : "asc"; }
+      else { historySort.field = f; historySort.dir = "desc"; }
+      renderBody();
+    });
+  });
+
+  var tbody = document.querySelector("table.tj-table tbody");
+  if (tbody) {
+    tbody.addEventListener("click", async function (e) {
+      var delBtn = e.target.closest("[data-del]");
+      var editBtn = e.target.closest("[data-edit]");
+      if (delBtn) {
+        var id = delBtn.getAttribute("data-del");
+        var ok = await dbDeleteTrade(id);
+        if (ok) { trades = trades.filter(function (t) { return t.id !== id; }); renderBody(); }
+      } else if (editBtn) {
+        editingTradeId = editBtn.getAttribute("data-edit");
+        switchTab("new");
+      }
+    });
+  }
+}
+
+/* ---------------- CALENDÁRIO ---------------- */
+function getMonthMatrix(year, month) {
+  var firstDay = new Date(year, month, 1);
+  var startOffset = (firstDay.getDay() + 6) % 7;
+  var daysInMonth = new Date(year, month + 1, 0).getDate();
+  var cells = [];
+  for (var i = 0; i < startOffset; i++) cells.push(null);
+  for (var d = 1; d <= daysInMonth; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+function dailyAggregates() {
+  var map = {};
+  trades.forEach(function (t) {
+    if (!map[t.date]) map[t.date] = { r: 0, count: 0 };
+    map[t.date].r += (t.r || 0);
+    map[t.date].count++;
+  });
+  return map;
+}
+function renderCalendarBody() {
+  var year = calendarMonth.getFullYear(), month = calendarMonth.getMonth();
+  var cells = getMonthMatrix(year, month);
+  var agg = dailyAggregates();
+  var monthTrades = trades.filter(function (t) {
+    var d = new Date(t.date + "T00:00:00");
+    return d.getFullYear() === year && d.getMonth() === month;
+  });
+  var monthR = sum(monthTrades.map(function (t) { return t.r || 0; }));
+  var monthWinRate = monthTrades.length ? (monthTrades.filter(function (t) { return t.r > 0; }).length / monthTrades.length * 100) : 0;
+  var monthLabel = calendarMonth.toLocaleDateString("pt-PT", { month: "long", year: "numeric" });
+  var dayValues = Object.keys(agg).map(function (k) { return Math.abs(agg[k].r); });
+  var maxAbsDay = Math.max.apply(null, dayValues.concat([0.01]));
+
+  var html = '<div class="tj-calendar-header">' +
+    '<button class="tj-icon-btn" id="cal-prev">← Mês anterior</button>' +
+    '<div><b style="text-transform:capitalize;">' + monthLabel + '</b> <span style="color:var(--text-muted);font-size:12px;">· ' + monthTrades.length + " trades · " + fmtR(monthR) + " · " + round2(monthWinRate) + "% win rate</span></div>" +
+    '<button class="tj-icon-btn" id="cal-next">Mês seguinte →</button>' +
+    "</div>";
+
+  html += '<div class="tj-calendar-grid">';
+  ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].forEach(function (d) { html += '<div class="tj-calendar-daylabel">' + d + "</div>"; });
+  cells.forEach(function (d) {
+    if (d === null) { html += '<div class="tj-calendar-cell empty"></div>'; return; }
+    var dateStr = year + "-" + pad2(month + 1) + "-" + pad2(d);
+    var day = agg[dateStr];
+    var bg = "transparent", rLabel = "";
+    if (day) {
+      var intensity = Math.min(1, Math.abs(day.r) / maxAbsDay);
+      var rgb = day.r >= 0 ? "52,211,153" : "248,113,113";
+      bg = "rgba(" + rgb + "," + (0.15 + intensity * 0.55).toFixed(2) + ")";
+      rLabel = '<div class="tj-calendar-dayr" style="color:' + (day.r >= 0 ? "var(--gain)" : "var(--loss)") + '">' + fmtR(day.r) + "</div>";
+    }
+    html += '<div class="tj-calendar-cell' + (day ? " has-data" : "") + '" data-date="' + dateStr + '" style="background:' + bg + '"><div class="tj-calendar-daynum">' + d + "</div>" + rLabel + "</div>";
+  });
+  html += "</div>";
+  return html;
+}
+function attachCalendarListeners() {
+  document.getElementById("cal-prev").addEventListener("click", function () { calendarMonth.setMonth(calendarMonth.getMonth() - 1); renderBody(); });
+  document.getElementById("cal-next").addEventListener("click", function () { calendarMonth.setMonth(calendarMonth.getMonth() + 1); renderBody(); });
+  document.querySelectorAll(".tj-calendar-cell.has-data").forEach(function (cell) {
+    cell.addEventListener("click", function () {
+      var date = cell.getAttribute("data-date");
+      historyFilters.dateFrom = date; historyFilters.dateTo = date;
+      switchTab("history");
+    });
+  });
+}
+
+/* ---------------- CALCULADORA ---------------- */
+function renderCalculatorBody() {
+  return '<p class="tj-note">Calcula o tamanho de posição antes de entrar, com base no risco que definiste — nunca decidas o tamanho "a olho".</p>' +
+    '<div class="tj-form">' +
+    field("Saldo da conta", '<input type="number" step="any" id="calc-balance" placeholder="ex: 5000">') +
+    field("Risco por trade (%)", '<input type="number" step="any" id="calc-risk" value="1">') +
+    field("Preço de entrada", '<input type="number" step="any" id="calc-entry">') +
+    field("Stop Loss", '<input type="number" step="any" id="calc-stop">') +
+    "</div>" +
+    '<div class="tj-panel" id="calc-result" style="margin-top:16px;"><span style="color:var(--text-muted);font-size:13px;">Preenche todos os campos para calcular.</span></div>';
+}
+function attachCalculatorListeners() {
+  var balanceEl = document.getElementById("calc-balance"), riskEl = document.getElementById("calc-risk");
+  var entryEl = document.getElementById("calc-entry"), stopEl = document.getElementById("calc-stop");
+  var result = document.getElementById("calc-result");
+
+  function update() {
+    var balance = parseFloat(balanceEl.value), riskPct = parseFloat(riskEl.value);
+    var entry = parseFloat(entryEl.value), stop = parseFloat(stopEl.value);
+    if ([balance, riskPct, entry, stop].some(isNaN) || entry === stop) {
+      result.innerHTML = '<span style="color:var(--text-muted);font-size:13px;">Preenche todos os campos para calcular.</span>';
+      return;
+    }
+    var riskAmount = balance * riskPct / 100;
+    var perUnitRisk = Math.abs(entry - stop);
+    var positionSize = riskAmount / perUnitRisk;
+    var isLong = entry > stop;
+    var tp2 = isLong ? entry + perUnitRisk * 2 : entry - perUnitRisk * 2;
+    var tp3 = isLong ? entry + perUnitRisk * 3 : entry - perUnitRisk * 3;
+    var warn = riskPct > 2 ? '<div class="tj-calc-note" style="color:var(--loss);">⚠ Acima de 2% por trade — risco elevado para a maioria das estratégias.</div>' : "";
+
+    result.innerHTML = '<div class="tj-grid">' +
+      statCard("Risco em valor", riskAmount.toFixed(2)) +
+      statCard("Tamanho posição (unidades)", positionSize.toFixed(4)) +
+      statCard("Alvo 2R", tp2.toFixed(5)) +
+      statCard("Alvo 3R", tp3.toFixed(5)) +
+      "</div>" + warn +
+      '<button class="tj-file-btn" id="calc-use-in-trade">Usar entrada/stop no Novo Trade →</button>';
+
+    document.getElementById("calc-use-in-trade").addEventListener("click", function () {
+      prefillTrade = { entry: entry, stop: stop };
+      editingTradeId = null;
+      switchTab("new");
+    });
+  }
+  [balanceEl, riskEl, entryEl, stopEl].forEach(function (el) { el.addEventListener("input", update); });
+}
+
+/* ---------------- CHECKLIST ---------------- */
+function renderChecklistBody() {
+  checklistDraft = checklist.slice();
+  return '<p class="tj-note">Esta é a lista que confirmas antes de cada entrada. Ajusta-a às tuas próprias regras — o valor está em ser sempre a mesma lista, sempre revista.</p>' +
+    '<div id="checklist-items">' + checklistItemsHtml() + "</div>" +
+    '<button class="tj-file-btn" id="checklist-add" style="margin-top:12px;">+ Adicionar item</button>' +
+    '<div><button class="tj-submit" id="checklist-save">Guardar Checklist</button></div>';
+}
+function checklistItemsHtml() {
+  return checklistDraft.map(function (item, i) {
+    return '<div class="tj-checklist-item" data-idx="' + i + '"><input type="text" value="' + escapeHtml(item) + '" data-idx="' + i + '"><button class="tj-icon-btn" data-remove="' + i + '">✕</button></div>';
+  }).join("");
+}
+function attachChecklistListeners() {
+  var container = document.getElementById("checklist-items");
+  container.addEventListener("input", function (e) {
+    var idx = parseInt(e.target.getAttribute("data-idx"), 10);
+    checklistDraft[idx] = e.target.value;
+  });
+  container.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-remove]");
+    if (!btn) return;
+    checklistDraft.splice(parseInt(btn.getAttribute("data-remove"), 10), 1);
+    document.getElementById("checklist-items").innerHTML = checklistItemsHtml();
+  });
+  document.getElementById("checklist-add").addEventListener("click", function () {
+    checklistDraft.push("");
+    document.getElementById("checklist-items").innerHTML = checklistItemsHtml();
+  });
+  document.getElementById("checklist-save").addEventListener("click", async function () {
+    var newList = checklistDraft.filter(function (i) { return i.trim() !== ""; });
+    var ok = await dbSaveChecklist(newList);
+    if (ok) { checklist = newList; renderBody(); }
+  });
+}
+
+/* ---------------- REVISÃO SEMANAL ---------------- */
+function renderReviewBody() {
+  var sorted = reviews.slice().sort(function (a, b) { return b.createdAt - a.createdAt; });
+  var html = '<div class="tj-form" style="grid-template-columns:1fr;">' +
+    field("Semana / Período", '<input id="rv-period" placeholder="ex: 14–20 Julho">') +
+    field("O que correu bem", "<textarea id=\"rv-well\"></textarea>") +
+    field("O que correu mal / erro recorrente", "<textarea id=\"rv-wrong\"></textarea>") +
+    field("Foco para a próxima semana", "<textarea id=\"rv-focus\"></textarea>") +
+    "</div>" +
+    '<button class="tj-submit" id="rv-submit">Guardar Revisão</button>' +
+    '<div class="tj-section-title">Revisões Anteriores</div>';
+  if (!sorted.length) {
+    html += '<div class="tj-empty">Ainda sem revisões guardadas.</div>';
+  } else {
+    html += '<div id="review-list">' + sorted.map(function (r) {
+      return '<div class="tj-review-item"><h5>' + escapeHtml(r.period) + ' <button class="tj-icon-btn" data-rv-del="' + r.id + '">✕</button></h5>' +
+        (r.wentWell ? "<p><b>Bem:</b> " + escapeHtml(r.wentWell) + "</p>" : "") +
+        (r.wentWrong ? "<p><b>Mal:</b> " + escapeHtml(r.wentWrong) + "</p>" : "") +
+        (r.focus ? "<p><b>Foco:</b> " + escapeHtml(r.focus) + "</p>" : "") + "</div>";
+    }).join("") + "</div>";
+  }
+  return html;
+}
+function attachReviewListeners() {
+  document.getElementById("rv-submit").addEventListener("click", async function () {
+    var period = document.getElementById("rv-period").value;
+    if (!period.trim()) return;
+    var payload = {
+      period: period,
+      wentWell: document.getElementById("rv-well").value,
+      wentWrong: document.getElementById("rv-wrong").value,
+      focus: document.getElementById("rv-focus").value
+    };
+    var inserted = await dbInsertReview(payload);
+    if (inserted) { reviews.push(inserted); renderBody(); }
+  });
+  var list = document.getElementById("review-list");
+  if (list) {
+    list.addEventListener("click", async function (e) {
+      var btn = e.target.closest("[data-rv-del]");
+      if (!btn) return;
+      var id = btn.getAttribute("data-rv-del");
+      var ok = await dbDeleteReview(id);
+      if (ok) { reviews = reviews.filter(function (r) { return r.id !== id; }); renderBody(); }
+    });
+  }
+}
+
+/* ---------------- ROUTER ---------------- */
+function renderBody() {
+  var body = document.getElementById("tj-body");
+  if (currentTab === "dashboard") { body.innerHTML = renderDashboardBody(); attachDashboardListeners(); }
+  else if (currentTab === "new") { body.innerHTML = renderNewTradeBody(); attachNewTradeListeners(); }
+  else if (currentTab === "history") { body.innerHTML = renderHistoryBody(); attachHistoryListeners(); }
+  else if (currentTab === "calendar") { body.innerHTML = renderCalendarBody(); attachCalendarListeners(); }
+  else if (currentTab === "calculator") { body.innerHTML = renderCalculatorBody(); attachCalculatorListeners(); }
+  else if (currentTab === "checklist") { body.innerHTML = renderChecklistBody(); attachChecklistListeners(); }
+  else if (currentTab === "review") { body.innerHTML = renderReviewBody(); attachReviewListeners(); }
+}
+
+function renderAll() {
+  var app = document.getElementById("app");
+  app.innerHTML = headerHTML() + navHTML() + '<div class="tj-body" id="tj-body"></div>' + '<div class="tj-toast" id="tj-error-banner"></div>';
+  document.getElementById("tj-logout-btn").addEventListener("click", async function () {
+    await sb.auth.signOut();
+  });
+  document.getElementById("tj-reset-btn").addEventListener("click", async function () {
+    if (!confirm("Isto apaga PERMANENTEMENTE todos os teus trades, checklist e revisões desta conta. Tens a certeza?")) return;
+    await sb.from("trades").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+    await sb.from("reviews").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+    await sb.from("settings").delete().neq("user_id", "00000000-0000-0000-0000-000000000000");
+    trades = []; reviews = []; checklist = DEFAULT_CHECKLIST.slice();
+    renderBody();
+  });
+  document.querySelectorAll(".tj-tab").forEach(function (btn) {
+    btn.addEventListener("click", function () { switchTab(btn.getAttribute("data-tab")); });
+  });
+  renderBody();
+}
+
+/* ---------------- AUTENTICAÇÃO ---------------- */
+function renderAuthScreen(mode, errorMsg, bannerMsg) {
+  var app = document.getElementById("app");
+  app.innerHTML =
+    (bannerMsg ? '<div class="tj-auth-banner">' + escapeHtml(bannerMsg) + "</div>" : "") +
+    '<div class="tj-auth-wrap"><div class="tj-auth-card">' +
+    '<div class="tj-title" style="margin-bottom:18px;">Trading <b>Journal</b></div>' +
+    '<div class="tj-form" style="grid-template-columns:1fr;">' +
+    field("Email", '<input type="email" id="auth-email" autocomplete="email">') +
+    field("Password", '<input type="password" id="auth-password" autocomplete="' + (mode === "signup" ? "new-password" : "current-password") + '">') +
+    "</div>" +
+    (errorMsg ? '<div style="color:var(--loss);font-size:12.5px;margin-top:10px;">' + escapeHtml(errorMsg) + "</div>" : "") +
+    '<button class="tj-submit" id="auth-submit" style="width:100%;">' + (mode === "signup" ? "Criar Conta" : "Iniciar Sessão") + "</button>" +
+    '<div style="text-align:center;margin-top:14px;font-size:12.5px;color:var(--text-muted);">' +
+    (mode === "signup" ? "Já tens conta? " : "Ainda não tens conta? ") +
+    '<button class="tj-link-btn" id="auth-toggle" style="margin-left:0;">' + (mode === "signup" ? "Iniciar sessão" : "Criar conta") + "</button>" +
+    "</div></div></div>";
+
+  document.getElementById("auth-toggle").addEventListener("click", function () { renderAuthScreen(mode === "signup" ? "login" : "signup"); });
+  document.getElementById("auth-submit").addEventListener("click", function () { submitAuth(mode); });
+  ["auth-email", "auth-password"].forEach(function (id) {
+    document.getElementById(id).addEventListener("keydown", function (e) { if (e.key === "Enter") submitAuth(mode); });
+  });
+}
+
+async function submitAuth(mode) {
+  var email = document.getElementById("auth-email").value.trim();
+  var password = document.getElementById("auth-password").value;
+  if (!email || !password) { renderAuthScreen(mode, "Preenche email e password."); return; }
+  var btn = document.getElementById("auth-submit");
+  btn.disabled = true; btn.textContent = "A processar…";
+  var app = document.getElementById("app");
+  try {
+    if (mode === "signup") {
+      var res = await sb.auth.signUp({ email: email, password: password });
+      if (res.error) { renderAuthScreen(mode, res.error.message); return; }
+      if (!res.data.session) { renderAuthScreen("login", null, "Conta criada. Verifica o teu email para confirmar antes de iniciares sessão."); return; }
+      currentUser = res.data.session.user;
+      app.innerHTML = '<div class="tj-empty">A carregar…</div>';
+      await loadAppData();
+      renderAll();
+    } else {
+      var res2 = await sb.auth.signInWithPassword({ email: email, password: password });
+      if (res2.error) { renderAuthScreen(mode, res2.error.message); return; }
+      currentUser = res2.data.session.user;
+      app.innerHTML = '<div class="tj-empty">A carregar…</div>';
+      await loadAppData();
+      renderAll();
+    }
+  } catch (e) {
+    renderAuthScreen(mode, "Erro de ligação. Tenta novamente.");
+  }
+}
+
+async function boot() {
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  var sessionRes = await sb.auth.getSession();
+  if (sessionRes.data && sessionRes.data.session) {
+    currentUser = sessionRes.data.session.user;
+    await loadAppData();
+    renderAll();
+  } else {
+    renderAuthScreen("login");
+  }
+  sb.auth.onAuthStateChange(function (event, session) {
+    if (event === "SIGNED_OUT") {
+      currentUser = null; trades = []; checklist = DEFAULT_CHECKLIST.slice(); reviews = [];
+      renderAuthScreen("login");
+    }
+  });
+}
+
+document.getElementById("app").innerHTML = '<div class="tj-empty">A carregar…</div>';
+boot();
+
+</script>
+</body>
+</html>
